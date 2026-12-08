@@ -6,7 +6,7 @@ pytest==9.2.0
 pytest-cov==6.2.1
 homeassistant==2026.12.1
 mypy==2.4.1
-bandit[toml]==1.7.10
+bandit[toml]==1.9.4
 yamllint==1.35.1
 pre-commit==4.3.0
 pylint==3.3.1
