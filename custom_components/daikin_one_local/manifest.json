@@ -1,0 +1,12 @@
+{
+    "domain": "daikin_one_local",
+    "name": "Daikin One Local",
+    "codeowners": [
+        "@dcramps"
+    ],
+    "config_flow": false,
+    "documentation": "https://github.com/dcramps/daikin-one-local",
+    "iot_class": "local_polling",
+    "issue_tracker": "https://github.com/dcramps/daikin-one-local/issues",
+    "version": "0.0.1"
+}
