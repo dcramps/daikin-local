@@ -3,7 +3,7 @@ pip==26.3
 ruff==0.12.11
 debugpy==1.8.22
 pytest==9.2.0
-pytest-cov==6.2.1
+pytest-cov==7.1.0
 homeassistant==2026.12.1
 mypy==2.4.1
 bandit[toml]==1.9.4
