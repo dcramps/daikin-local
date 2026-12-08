@@ -8,7 +8,7 @@ homeassistant==2026.12.1
 mypy==2.4.1
 bandit[toml]==1.9.4
 yamllint==1.35.1
-pre-commit==4.3.0
+pre-commit==4.7.0
 pylint==3.3.1
 interrogate==1.7.0
 vulture==2.13
