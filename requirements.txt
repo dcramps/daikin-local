@@ -9,7 +9,7 @@ mypy==2.4.1
 bandit[toml]==1.9.4
 yamllint==1.35.1
 pre-commit==4.3.0
-pylint==3.3.1
+pylint==4.1.5
 interrogate==1.7.0
 vulture==2.13
 pydocstyle==6.3.0
