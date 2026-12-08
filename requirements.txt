@@ -1,6 +1,6 @@
 colorlog==6.9.0
 pip==26.3
-ruff==0.12.11
+ruff==0.17.6
 debugpy==1.8.22
 pytest==9.2.0
 pytest-cov==6.2.1
