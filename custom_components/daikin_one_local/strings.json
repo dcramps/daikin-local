@@ -1,0 +1,57 @@
+{
+    "config": {
+        "step": {
+            "user": {
+                "title": "Daikin One thermostat",
+                "description": "Enter the thermostat's IP address. Enable the Local API first: Settings > Wi-Fi > Local API.",
+                "data": {
+                    "host": "Host",
+                    "port": "Port (optional, auto-detected)"
+                }
+            },
+            "zeroconf_confirm": {
+                "title": "Daikin One thermostat found",
+                "description": "Set up {name}?"
+            }
+        },
+        "error": {
+            "cannot_connect": "Could not connect to thermostat"
+        },
+        "abort": {
+            "already_configured": "Thermostat is already configured",
+            "not_daikin": "Not a Daikin thermostat"
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
+                "data": {
+                    "scan_interval": "Poll interval (seconds)"
+                }
+            }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "space_temp": {
+                "name": "Indoor temperature"
+            },
+            "humidity": {
+                "name": "Indoor humidity"
+            },
+            "equipment_state": {
+                "name": "Equipment state",
+                "state": {
+                    "cooling": "Cooling",
+                    "overcool_dehumidifying": "Overcooling to dehumidify",
+                    "heating": "Heating",
+                    "fan": "Fan",
+                    "idle": "Idle",
+                    "waiting_to_cool": "Waiting to cool",
+                    "waiting_to_heat": "Waiting to heat",
+                    "auxiliary_heat": "Auxiliary heat"
+                }
+            }
+        }
+    }
+}
