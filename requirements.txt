@@ -13,6 +13,6 @@ pylint==3.3.1
 interrogate==1.7.0
 vulture==2.13
 pydocstyle==6.3.0
-commitizen==3.29.1
+commitizen==4.20.1
 
 pytest-homeassistant==2026.12.1
