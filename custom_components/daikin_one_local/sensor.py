@@ -1,3 +1,5 @@
+"""Sensor platform for a Daikin thermostat."""
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -18,7 +20,7 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-PARALLEL_UPDATES = 0  # read-only, coordinator polls
+PARALLEL_UPDATES = 0
 
 SPACE_TEMP = SensorEntityDescription(
     key="space_temp",
@@ -46,27 +48,33 @@ EQUIPMENT = SensorEntityDescription(
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    hass: HomeAssistant,  # noqa: ARG001
     entry: DaikinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
+    """Set up sensor."""
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = [
         DaikinSensor(coordinator, entry, SPACE_TEMP),
         DaikinSensor(coordinator, entry, EQUIPMENT),
     ]
-    # Humidity isn't reported by every thermostat.
     if coordinator.data.humidity is not None:
         entities.append(DaikinSensor(coordinator, entry, HUMIDITY))
     async_add_entities(entities)
 
 
 class DaikinSensor(CoordinatorEntity[DaikinCoordinator], SensorEntity):
+    """A thermostat reading."""
+
     _attr_has_entity_name = True
 
     def __init__(
-        self, coordinator, entry, description: SensorEntityDescription
+        self,
+        coordinator: DaikinCoordinator,
+        entry: DaikinConfigEntry,
+        description: SensorEntityDescription,
     ) -> None:
+        """Sensor init."""
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
@@ -75,7 +83,8 @@ class DaikinSensor(CoordinatorEntity[DaikinCoordinator], SensorEntity):
         }
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | int | str | None:
+        """Current thermostat value."""
         data = self.coordinator.data
         match self.entity_description.key:
             case "space_temp":

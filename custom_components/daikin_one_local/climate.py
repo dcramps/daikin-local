@@ -1,4 +1,4 @@
-"""Climate platform for a Daikin One thermostat (Local API)."""
+"""Climate platform for a Daikin thermostat."""
 
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ from .constants import (
 from .coordinator import DaikinConfigEntry, DaikinCoordinator
 
 if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,15 +77,18 @@ def _to_api_celsius(temp_c: float, temp_units: int) -> float:
 
 
 async def async_setup_entry(
-    hass,
+    hass: HomeAssistant,  # noqa: ARG001
     entry: DaikinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
+    """Set up the climate."""
     coordinator = entry.runtime_data
     async_add_entities([DaikinClimate(coordinator, entry)])
 
 
 class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
+    """Thermostat."""
+
     _attr_has_entity_name = True
     _attr_name = None
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
@@ -100,9 +104,9 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
     def __init__(
         self, coordinator: DaikinCoordinator, entry: DaikinConfigEntry
     ) -> None:
+        """Init entity."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_climate"
-        # Last non-OFF mode, so turn_on() has something to restore.
         self._last_active_mode: int = MODE_HEAT
 
         device_model = coordinator.device.model if coordinator.device else None
@@ -115,14 +119,17 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
 
     @property
     def _data(self) -> ThermostatInfo:
-        return self.coordinator.data
+        data: ThermostatInfo = self.coordinator.data
+        return data
 
     @property
     def hvac_mode(self) -> HVACMode:
+        """Current HVAC mode."""
         return DAIKIN_TO_HA.get(self._data.mode, HVACMode.OFF)
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
+        """Available modes for thermostat."""
         modes = [
             DAIKIN_TO_HA[m] for m in self._data.available_modes if m in DAIKIN_TO_HA
         ]
@@ -130,20 +137,24 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
 
     @property
     def hvac_action(self) -> HVACAction | None:
+        """Current thermostat state."""
         if self._data.mode == MODE_OFF:
             return HVACAction.OFF
         return STATE_TO_ACTION.get(self._data.state, HVACAction.IDLE)
 
     @property
     def native_current_temperature(self) -> float | None:
+        """Current thermostat temperature."""
         return self._data.space_temp
 
     @property
     def current_humidity(self) -> int | None:
+        """Current thermostat humidity."""
         return self._data.humidity
 
     @property
     def native_target_temperature(self) -> float | None:
+        """Current setpoint."""
         if self._data.mode == MODE_HEAT:
             return self._data.heat_setpoint
         if self._data.mode == MODE_COOL:
@@ -152,18 +163,21 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
 
     @property
     def native_target_temperature_high(self) -> float | None:
+        """Current cool setpoint."""
         if self._data.mode == MODE_AUTO:
             return self._data.cool_setpoint
         return None
 
     @property
     def native_target_temperature_low(self) -> float | None:
+        """Current heat setpoint."""
         if self._data.mode == MODE_AUTO:
             return self._data.heat_setpoint
         return None
 
     @property
     def min_temp(self) -> float:
+        """Minimum setpoint allowed."""
         values = [
             v for v in (self._data.heat_min, self._data.cool_min) if v is not None
         ]
@@ -171,6 +185,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
 
     @property
     def max_temp(self) -> float:
+        """Maximum setpoint allowed."""
         values = [
             v for v in (self._data.heat_max, self._data.cool_max) if v is not None
         ]
@@ -178,14 +193,17 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
 
     @property
     def fan_mode(self) -> str | None:
+        """Current fan mode."""
         return FAN_MODES.get(self._data.fan)
 
     @property
     def fan_modes(self) -> list[str]:
+        """Available fan modes."""
         return list(FAN_MODES.values())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        """Daikin specific attributes."""
         return {
             "equipment_state": self._data.state,
             "fan_running": self._data.fan_state,
@@ -193,6 +211,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         }
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Change mode (heat/cool/auto/etc)."""
         daikin_mode = HA_TO_DAIKIN.get(hvac_mode)
         if daikin_mode is None:
             msg = f"Unsupported HVAC mode {hvac_mode}"
@@ -211,6 +230,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         await self.coordinator.async_request_refresh()
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
+        """Update setpoint."""
         low = kwargs.get(ATTR_TARGET_TEMP_LOW)
         high = kwargs.get(ATTR_TARGET_TEMP_HIGH)
         single = kwargs.get(ATTR_TEMPERATURE)
@@ -255,6 +275,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         await self.coordinator.async_request_refresh()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
+        """Update fan mode."""
         daikin_fan = FAN_MODES_INV.get(fan_mode)
         if daikin_fan is None:
             msg = f"Unknown fan mode {fan_mode}"
@@ -267,6 +288,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self) -> None:
+        """Set last known state."""
         target = (
             self._last_active_mode
             if self._last_active_mode in self._data.available_modes
@@ -277,26 +299,34 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         await self.async_set_hvac_mode(DAIKIN_TO_HA[target])
 
     async def async_turn_off(self) -> None:
+        """Turn off thermostat."""
         await self.async_set_hvac_mode(HVACMode.OFF)
 
     def _check_limits(self, payload: dict[str, float]) -> list[str]:
-        """Client-side pre-check against the limits from /query/info."""
+        """Check limits based on /query/info."""
         problems: list[str] = []
+        data = self._data
         heat = payload.get("heatSetpoint")
         cool = payload.get("coolSetpoint")
 
-        if heat is not None and self._data.heat_min is not None:
-            if not (self._data.heat_min <= heat <= self._data.heat_max):
-                problems.append(
-                    f"heat {heat:g} C outside "
-                    f"{self._data.heat_min:g}-{self._data.heat_max:g} C"
-                )
-        if cool is not None and self._data.cool_min is not None:
-            if not (self._data.cool_min <= cool <= self._data.cool_max):
-                problems.append(
-                    f"cool {cool:g} C outside "
-                    f"{self._data.cool_min:g}-{self._data.cool_max:g} C"
-                )
+        h_min, h_max = data.heat_min, data.heat_max
+        if (
+            heat is not None
+            and h_min is not None
+            and h_max is not None
+            and not (h_min <= heat <= h_max)
+        ):
+            problems.append(f"heat {heat:g} C outside {h_min:g}-{h_max:g} C")
+
+        c_min, c_max = data.cool_min, data.cool_max
+        if (
+            cool is not None
+            and c_min is not None
+            and c_max is not None
+            and not (c_min <= cool <= c_max)
+        ):
+            problems.append(f"cool {cool:g} C outside {c_min:g}-{c_max:g} C")
+
         return problems
 
     @callback

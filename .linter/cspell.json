@@ -2,8 +2,7 @@
     "version": "0.2",
     "language": "en-GB",
     "words": [
-        "Anson",
-        "Linters",
+        "MDNS",
         "PYTHONPATH",
         "addopts",
         "aiohttp",
@@ -66,6 +65,7 @@
         "ruff",
         "ryanluker",
         "semgrep",
+        "shortmanflee",
         "testpaths",
         "toml",
         "venv",
@@ -74,6 +74,8 @@
         "workflows",
         "yaml",
         "yamllint",
+        "yamllint",
+        "zeroconf",
     ],
     "ignorePaths": [
         "node_modules/**",

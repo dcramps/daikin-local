@@ -1,9 +1,12 @@
+"""Async client for the Daikin One local REST API."""
+
 from __future__ import annotations
 
 import asyncio
 import json
 from dataclasses import dataclass, field
-from typing import Any, cast
+from http import HTTPStatus
+from typing import Any
 
 import aiohttp
 
@@ -13,21 +16,26 @@ TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
 
 
 class DaikinError(Exception):
-    pass
+    """Base error."""
 
 
 class DaikinConnectionError(DaikinError):
-    pass
+    """Unable to connect."""
 
 
 class DaikinAPIError(DaikinError):
+    """Daikin internal error."""
+
     def __init__(self, reason: str) -> None:
+        """Init with reason."""
         self.reason = reason
         super().__init__(reason)
 
 
 @dataclass(frozen=True)
 class ThermostatInfo:
+    """/query/info response."""
+
     name: str
     mode: int
     available_modes: tuple[int, ...]
@@ -48,6 +56,7 @@ class ThermostatInfo:
 
     @classmethod
     def from_payload(cls, d: dict[str, Any]) -> ThermostatInfo:
+        """/query/info decoding."""
         return cls(
             name=d.get("name", "Thermostat"),
             mode=d.get("mode", 0),
@@ -71,6 +80,8 @@ class ThermostatInfo:
 
 @dataclass(frozen=True)
 class DeviceInfo:
+    """/ (root) response."""
+
     api_ver: int
     type: str
     model: str
@@ -79,6 +90,7 @@ class DeviceInfo:
 
     @classmethod
     def from_payload(cls, d: dict[str, Any]) -> DeviceInfo:
+        """/ (root) decoding."""
         return cls(
             api_ver=d.get("api_ver", 1),
             type=d.get("type", "residential"),
@@ -89,9 +101,12 @@ class DeviceInfo:
 
 
 class DaikinClient:
+    """Network API for a thermostat."""
+
     def __init__(
         self, session: aiohttp.ClientSession, host: str, port: int = DEFAULT_PORT
     ) -> None:
+        """Init client."""
         self._session = session
         self.host = host
         self.port = port
@@ -99,11 +114,12 @@ class DaikinClient:
 
     @property
     def base_url(self) -> str:
+        """Base URL (IP:port)."""
         return f"http://{self.host}:{self.port}"
 
     async def _request(
-        self, method: str, path: str, data: dict | None = None
-    ) -> dict | None:
+        self, method: str, path: str, data: dict[str, Any] | None = None
+    ) -> dict[str, Any] | None:
         url = f"{self.base_url}{path}"
         try:
             async with self._session.request(
@@ -115,43 +131,54 @@ class DaikinClient:
             msg = f"{method} {path}: {err}"
             raise DaikinConnectionError(msg) from err
 
+        payload: dict[str, Any] | None = None
         if raw.strip():
             try:
-                payload = json.loads(raw)
+                decoded: Any = json.loads(raw)
             except ValueError as err:
                 msg = f"{method} {path} returned non-JSON: {raw[:200]!r}"
                 raise DaikinConnectionError(msg) from err
-        else:
-            payload = None
+            if isinstance(decoded, dict):
+                payload = decoded
 
-        if isinstance(payload, dict) and payload.get("error"):
+        if payload is not None and payload.get("error"):
             raise DaikinAPIError(payload.get("reason", "unknown error"))
-        if status >= 400:
+        if status >= HTTPStatus.BAD_REQUEST:
             msg = f"HTTP {status}"
             raise DaikinAPIError(msg)
-        if method == "GET" and not isinstance(payload, dict):
+        if method == "GET" and payload is None:
             msg = f"{method} {path} returned no JSON object"
             raise DaikinConnectionError(msg)
 
         return payload
 
     async def async_get_device(self) -> DeviceInfo:
-        return DeviceInfo.from_payload(cast("dict", await self._request("GET", "/")))
+        """Get device."""
+        payload = await self._request("GET", "/")
+        if payload is None:
+            msg = "GET / returned no JSON object"
+            raise DaikinConnectionError(msg)
+        return DeviceInfo.from_payload(payload)
 
     async def async_get_info(self) -> ThermostatInfo:
-        return ThermostatInfo.from_payload(
-            cast("dict", await self._request("GET", "/query/info"))
-        )
+        """Get /query/info."""
+        payload = await self._request("GET", "/query/info")
+        if payload is None:
+            msg = "GET /query/info returned no JSON object"
+            raise DaikinConnectionError(msg)
+        return ThermostatInfo.from_payload(payload)
 
     async def async_control(self, **fields: Any) -> None:
-        body = {k: v for k, v in fields.items() if v is not None}
+        """Update /control."""
+        body: dict[str, Any] = {k: v for k, v in fields.items() if v is not None}
         if not body:
             return
         async with self._write_lock:
             await self._request("POST", "/control", body)
 
     async def async_settings(self, **fields: Any) -> None:
-        body = {k: v for k, v in fields.items() if v is not None}
+        """Update /settings."""
+        body: dict[str, Any] = {k: v for k, v in fields.items() if v is not None}
         if not body:
             return
         async with self._write_lock:

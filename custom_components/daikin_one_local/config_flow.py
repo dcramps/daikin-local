@@ -1,10 +1,18 @@
+"""Config flow for a Daikin thermostat."""
+
 from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigFlow, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+    OptionsFlowResult,
+)
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -21,6 +29,7 @@ from .constants import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
     from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,7 +42,9 @@ STEP_USER = vol.Schema(
 )
 
 
-async def _probe(hass, host: str, port: int | None) -> tuple[int, DeviceInfo] | None:
+async def _probe(
+    hass: HomeAssistant, host: str, port: int | None
+) -> tuple[int, DeviceInfo] | None:
     session = async_get_clientsession(hass)
     for candidate in [port] if port else FALLBACK_PORTS:
         client = DaikinClient(session, host, candidate)
@@ -45,9 +56,14 @@ async def _probe(hass, host: str, port: int | None) -> tuple[int, DeviceInfo] | 
 
 
 class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Manual/Zeroconf config."""
+
     VERSION = 1
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None):
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Host/port config."""
         errors: dict[str, str] = {}
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
@@ -71,10 +87,11 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user", data_schema=STEP_USER, errors=errors
         )
 
-    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo):
+    async def async_step_zeroconf(
+        self, discovery_info: ZeroconfServiceInfo
+    ) -> ConfigFlowResult:
+        """MDNS for Daikin."""
         props = discovery_info.properties
-        # _http._tcp.local. is the busiest service type on most LANs: only
-        # thermostats publish these TXT keys.
         if "api_ver" not in props or "model" not in props:
             return self.async_abort(reason="not_daikin")
 
@@ -92,7 +109,10 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
         self.context["title_placeholders"] = {"name": discovery_info.name.split(".")[0]}
         return await self.async_step_zeroconf_confirm()
 
-    async def async_step_zeroconf_confirm(self, user_input=None):
+    async def async_step_zeroconf_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Confirm action."""
         if user_input is not None:
             return self.async_create_entry(
                 title=self.context["title_placeholders"]["name"],
@@ -106,12 +126,20 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry) -> OptionsFlow:
+    def async_get_options_flow(
+        config_entry: ConfigEntry,  # noqa: ARG004
+    ) -> DaikinOptionsFlow:
+        """Options."""
         return DaikinOptionsFlow()
 
 
 class DaikinOptionsFlow(OptionsFlow):
-    async def async_step_init(self, user_input: dict[str, Any] | None = None):
+    """Polling interval."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> OptionsFlowResult:
+        """Init interval."""
         if user_input is not None:
             return self.async_create_entry(data=user_input)
 

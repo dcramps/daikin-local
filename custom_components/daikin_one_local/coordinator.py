@@ -1,3 +1,5 @@
+"""HASS coordinator for a Daikin thermostat."""
+
 from __future__ import annotations
 
 import logging
@@ -29,11 +31,14 @@ type DaikinConfigEntry = ConfigEntry[DaikinCoordinator]
 
 
 class DaikinCoordinator(DataUpdateCoordinator[ThermostatInfo]):
+    """Poll thermostat."""
+
     config_entry: DaikinConfigEntry
 
     def __init__(
         self, hass: HomeAssistant, entry: DaikinConfigEntry, client: DaikinClient
     ) -> None:
+        """Init coordinator."""
         super().__init__(
             hass,
             _LOGGER,
@@ -42,8 +47,6 @@ class DaikinCoordinator(DataUpdateCoordinator[ThermostatInfo]):
             update_interval=timedelta(
                 seconds=entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
             ),
-            # ThermostatInfo is a frozen dataclass, so unchanged polls are
-            # cheap: no state writes, no listener callbacks.
             always_update=False,
         )
         self.client = client
@@ -56,8 +59,6 @@ class DaikinCoordinator(DataUpdateCoordinator[ThermostatInfo]):
         try:
             return await self.client.async_get_info()
         except DaikinConnectionError as err:
-            # Device asleep / rebooting / dropped off Wi-Fi: logged at info,
-            # entities go unavailable, retried next interval.
             raise UpdateFailedUnreachable(
                 translation_domain=DOMAIN,
                 translation_key="unreachable",

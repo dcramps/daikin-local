@@ -18,6 +18,7 @@ PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: DaikinConfigEntry) -> bool:
+    """Init client, coordinator, etc."""
     client = DaikinClient(
         async_get_clientsession(hass),
         entry.data[CONF_HOST],
@@ -34,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DaikinConfigEntry) -> bo
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: DaikinConfigEntry) -> bool:
+    """Unload."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
