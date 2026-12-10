@@ -77,7 +77,7 @@
         "yaml",
         "yamllint",
         "yamllint",
-        "zeroconf",
+        "zeroconf"
     ],
     "ignorePaths": [
         "node_modules/**",
