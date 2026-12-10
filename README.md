@@ -4,7 +4,8 @@ A [Home Assistant](https://www.home-assistant.io/) integration allowing access t
 
 ## Usage
 
-- Install via[Home Assistant marketplace](https://www.home-assistant.io/integrations/marketplace/)
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=daikin_local)
+
 - Set up using your thermostat's IP and port (80 or 8081)
 
 ## Features
