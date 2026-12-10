@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-DOMAIN = "daikin_one_local"
+DOMAIN = "daikin_local"
 MANUFACTURER = "Daikin"
 
 CONF_HOST = "host"

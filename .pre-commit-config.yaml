@@ -57,4 +57,4 @@ repos:
         language: system
         types_or: [python, pyi]
         pass_filenames: false
-        args: [custom_components/daikin_one_local]
+        args: [custom_components/daikin_local]
