@@ -1,5 +1,4 @@
 {
     "name": "Daikin Local",
-    "homeassistant": "2026.12.1",
-    "hacs": "2.0.5"
+    "homeassistant": "2026.12.1"
 }
