@@ -11,7 +11,6 @@ from homeassistant.config_entries import (
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
-    OptionsFlowResult,
 )
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
@@ -45,6 +44,7 @@ STEP_USER = vol.Schema(
 async def _probe(
     hass: HomeAssistant, host: str, port: int | None
 ) -> tuple[int, DeviceInfo] | None:
+    """Try the given port, or the fallback list, and return the first hit."""
     session = async_get_clientsession(hass)
     for candidate in [port] if port else FALLBACK_PORTS:
         client = DaikinClient(session, host, candidate)
@@ -59,6 +59,8 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
     """Manual/Zeroconf config."""
 
     VERSION = 1
+
+    _discovered: ZeroconfServiceInfo
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -138,7 +140,7 @@ class DaikinOptionsFlow(OptionsFlow):
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> OptionsFlowResult:
+    ) -> ConfigFlowResult:
         """Init interval."""
         if user_input is not None:
             return self.async_create_entry(data=user_input)
