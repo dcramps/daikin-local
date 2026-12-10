@@ -35,6 +35,7 @@ HUMIDITY = SensorEntityDescription(
 EQUIPMENT = SensorEntityDescription(
     key="equipment_state",
     translation_key="equipment_state",
+    name="State",
     device_class=SensorDeviceClass.ENUM,
     options=list(EQUIPMENT_STATES.values()),
 )

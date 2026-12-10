@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import aiohttp
 
@@ -12,15 +13,17 @@ TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
 
 
 class DaikinError(Exception):
-    """Base error."""
+    pass
 
 
 class DaikinConnectionError(DaikinError):
-    """Thermostat unreachable or returned junk."""
+    pass
 
 
 class DaikinAPIError(DaikinError):
-    """Thermostat returned {"error": true, "reason": ...}."""
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(reason)
 
 
 @dataclass(frozen=True)
@@ -92,41 +95,53 @@ class DaikinClient:
         self._session = session
         self.host = host
         self.port = port
-        # Serialise writes: two overlapping POST /control calls can leave the
-        # thermostat in whichever order the packets arrived.
         self._write_lock = asyncio.Lock()
 
     @property
     def base_url(self) -> str:
         return f"http://{self.host}:{self.port}"
 
-    async def _request(self, method: str, path: str, data: dict | None = None) -> dict:
+    async def _request(
+        self, method: str, path: str, data: dict | None = None
+    ) -> dict | None:
+        url = f"{self.base_url}{path}"
         try:
             async with self._session.request(
-                method, f"{self.base_url}{path}", data=data, timeout=TIMEOUT
+                method, url, data=data, timeout=TIMEOUT
             ) as resp:
-                if resp.status >= 500:
-                    raise DaikinConnectionError(f"HTTP {resp.status} from {path}")
-                payload = await resp.json(content_type=None)
-        except (TimeoutError, aiohttp.ClientError, ValueError) as err:
+                status = resp.status
+                raw = await resp.read()
+        except (TimeoutError, aiohttp.ClientError) as err:
             raise DaikinConnectionError(f"{method} {path}: {err}") from err
 
-        if not isinstance(payload, dict):
-            raise DaikinConnectionError(f"{path} returned {type(payload).__name__}")
-        if payload.get("error"):
+        if raw.strip():
+            try:
+                payload = json.loads(raw)
+            except ValueError as err:
+                raise DaikinConnectionError(
+                    f"{method} {path} returned non-JSON: {raw[:200]!r}"
+                ) from err
+        else:
+            payload = None
+
+        if isinstance(payload, dict) and payload.get("error"):
             raise DaikinAPIError(payload.get("reason", "unknown error"))
-        if resp.status >= 400:
-            raise DaikinAPIError(f"HTTP {resp.status}")
+        if status >= 400:
+            raise DaikinAPIError(f"HTTP {status}")
+        if method == "GET" and not isinstance(payload, dict):
+            raise DaikinConnectionError(f"{method} {path} returned no JSON object")
+
         return payload
 
     async def async_get_device(self) -> DeviceInfo:
-        return DeviceInfo.from_payload(await self._request("GET", "/"))
+        return DeviceInfo.from_payload(cast("dict", await self._request("GET", "/")))
 
     async def async_get_info(self) -> ThermostatInfo:
-        return ThermostatInfo.from_payload(await self._request("GET", "/query/info"))
+        return ThermostatInfo.from_payload(
+            cast("dict", await self._request("GET", "/query/info"))
+        )
 
     async def async_control(self, **fields: Any) -> None:
-        """POST /control. Omitted keys keep their current value."""
         body = {k: v for k, v in fields.items() if v is not None}
         if not body:
             return

@@ -1,4 +1,4 @@
-"""Daikin One Local integration."""
+"""Daikin Local integration."""
 
 from __future__ import annotations
 

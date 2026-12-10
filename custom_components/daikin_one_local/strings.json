@@ -2,7 +2,7 @@
     "config": {
         "step": {
             "user": {
-                "title": "Daikin One thermostat",
+                "title": "Daikin thermostat",
                 "description": "Enter the thermostat's IP address. Enable the Local API first: Settings > Wi-Fi > Local API.",
                 "data": {
                     "host": "Host",
@@ -10,7 +10,7 @@
                 }
             },
             "zeroconf_confirm": {
-                "title": "Daikin One thermostat found",
+                "title": "Daikin thermostat found",
                 "description": "Set up {name}?"
             }
         },
@@ -40,7 +40,7 @@
                 "name": "Indoor humidity"
             },
             "equipment_state": {
-                "name": "Equipment state",
+                "name": "State",
                 "state": {
                     "cooling": "Cooling",
                     "overcool_dehumidifying": "Overcooling to dehumidify",

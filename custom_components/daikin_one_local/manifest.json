@@ -1,6 +1,6 @@
 {
-    "domain": "daikin_one_local",
-    "name": "Daikin One Local",
+    "domain": "daikin_local",
+    "name": "Daikin Local",
     "codeowners": [
         "@dcramps"
     ],

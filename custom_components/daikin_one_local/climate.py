@@ -1,6 +1,9 @@
+"""Climate platform for a Daikin One thermostat (Local API)."""
+
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from homeassistant.components.climate import (
     ATTR_TARGET_TEMP_HIGH,
@@ -11,12 +14,13 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import ThermostatInfo
+from .api import DaikinError, ThermostatInfo
 from .constants import (
     DOMAIN,
     FAN_MODES,
@@ -35,6 +39,11 @@ _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 1
 
+MODEL_NAMES = {
+    "oneplus": "One+",
+    "onetouch": "One Touch",
+}
+
 HA_TO_DAIKIN: dict[HVACMode, int] = {
     HVACMode.OFF: MODE_OFF,
     HVACMode.HEAT: MODE_HEAT,
@@ -43,11 +52,11 @@ HA_TO_DAIKIN: dict[HVACMode, int] = {
     HVACMode.FAN_ONLY: MODE_FAN,
     HVACMode.DRY: MODE_DRY,
 }
-DAIKIN_TO_HA = {v: k for k, v in HA_TO_DAIKIN.items()}
+DAIKIN_TO_HA: dict[int, HVACMode] = {v: k for k, v in HA_TO_DAIKIN.items()}
 
 STATE_TO_ACTION: dict[int, HVACAction] = {
     1: HVACAction.COOLING,
-    2: HVACAction.COOLING,  # overcooling for dehumidification
+    2: HVACAction.COOLING,  # overcooling to dehumidify
     3: HVACAction.HEATING,
     4: HVACAction.FAN,
     5: HVACAction.IDLE,
@@ -57,23 +66,15 @@ STATE_TO_ACTION: dict[int, HVACAction] = {
 }
 
 
-def _to_celsius_for_api(temp_c: float, temp_units: int) -> float:
-    """
-    Round trip through the thermostat's display unit.
-
-    Home Assistant hands us Celsius. On a Fahrenheit thermostat the panel
-    snaps to whole degrees, so 24.0 C would land as 75.2 F -> 76 F and read
-    back as 24.4 C. Rounding in the panel's own unit makes the number you
-    set the number you get.
-    """
-    if temp_units != 0:  # already Celsius
+def _to_api_celsius(temp_c: float, temp_units: int) -> float:
+    if temp_units != 0:  # panel already displays Celsius
         return round(temp_c, 1)
     fahrenheit = temp_c * 9 / 5 + 32
     return round((round(fahrenheit) - 32) * 5 / 9, 2)
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    hass,
     entry: DaikinConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
@@ -84,7 +85,7 @@ async def async_setup_entry(
 class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
     _attr_has_entity_name = True
     _attr_name = None
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
@@ -99,12 +100,15 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
     ) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_climate"
+        # Last non-OFF mode, so turn_on() has something to restore.
+        self._last_active_mode: int = MODE_HEAT
+
+        device_model = coordinator.device.model if coordinator.device else None
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             manufacturer=MANUFACTURER,
-            model=coordinator.device.model if coordinator.device else None,
+            model=MODEL_NAMES.get((device_model or "").lower(), device_model),
             sw_version=coordinator.device.firmware if coordinator.device else None,
-            name=entry.title,
         )
 
     @property
@@ -129,7 +133,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         return STATE_TO_ACTION.get(self._data.state, HVACAction.IDLE)
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self._data.space_temp
 
     @property
@@ -137,7 +141,7 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         return self._data.humidity
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         if self._data.mode == MODE_HEAT:
             return self._data.heat_setpoint
         if self._data.mode == MODE_COOL:
@@ -145,13 +149,13 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         return None
 
     @property
-    def target_temperature_high(self) -> float | None:
+    def native_target_temperature_high(self) -> float | None:
         if self._data.mode == MODE_AUTO:
             return self._data.cool_setpoint
         return None
 
     @property
-    def target_temperature_low(self) -> float | None:
+    def native_target_temperature_low(self) -> float | None:
         if self._data.mode == MODE_AUTO:
             return self._data.heat_setpoint
         return None
@@ -179,67 +183,117 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         return list(FAN_MODES.values())
 
     @property
-    def extra_state_attributes(self) -> dict[str, int]:
-        # Handy for automations; not exposed as its own entity.
+    def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "equipment_state": self._data.state,
             "fan_running": self._data.fan_state,
             "display_units": "fahrenheit" if self._data.temp_units == 0 else "celsius",
         }
 
-    # -- commands ----------------------------------------------------------- #
-
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         daikin_mode = HA_TO_DAIKIN.get(hvac_mode)
-        if daikin_mode is None or daikin_mode not in self._data.available_modes:
-            raise ValueError(f"{hvac_mode} not supported by this thermostat")
-        await self.coordinator.client.async_control(mode=daikin_mode)
+        if daikin_mode is None:
+            raise HomeAssistantError(f"Unsupported HVAC mode {hvac_mode}")
+        if daikin_mode not in self._data.available_modes:
+            raise HomeAssistantError(f"{hvac_mode} is not available on this thermostat")
+        try:
+            await self.coordinator.client.async_control(mode=daikin_mode)
+        except DaikinError as err:
+            raise HomeAssistantError(f"Could not set HVAC mode: {err}") from err
+
+        if daikin_mode != MODE_OFF:
+            self._last_active_mode = daikin_mode
         await self.coordinator.async_request_refresh()
 
-    async def async_set_temperature(self, **kwargs) -> None:
-        units = self._data.temp_units
-        payload: dict[str, float] = {}
-
+    async def async_set_temperature(self, **kwargs: Any) -> None:
         low = kwargs.get(ATTR_TARGET_TEMP_LOW)
         high = kwargs.get(ATTR_TARGET_TEMP_HIGH)
         single = kwargs.get(ATTR_TEMPERATURE)
+        units = self._data.temp_units
+        payload: dict[str, float] = {}
 
         if low is not None and high is not None:
-            heat = _to_celsius_for_api(low, units)
-            cool = _to_celsius_for_api(high, units)
+            heat = _to_api_celsius(low, units)
+            cool = _to_api_celsius(high, units)
             if cool - heat < self._data.setpoint_delta:
-                raise ValueError(
-                    f"cool setpoint must be at least "
-                    f"{self._data.setpoint_delta} C above heat setpoint"
+                raise HomeAssistantError(
+                    "Cool setpoint must be at least "
+                    f"{self._data.setpoint_delta:g} C above the heat setpoint"
                 )
             payload = {"heatSetpoint": heat, "coolSetpoint": cool}
+
         elif single is not None:
-            key = "heatSetpoint" if self._data.mode == MODE_HEAT else "coolSetpoint"
-            payload = {key: _to_celsius_for_api(single, units)}
+            value = _to_api_celsius(single, units)
+            if self._data.mode == MODE_AUTO:
+                raise HomeAssistantError(
+                    "Auto mode needs both a high and a low target temperature"
+                )
+            if self._data.mode == MODE_HEAT:
+                payload = {"heatSetpoint": value}
+            elif self._data.mode == MODE_COOL:
+                payload = {"coolSetpoint": value}
+            else:
+                raise HomeAssistantError(
+                    f"Cannot set a target temperature in {self.hvac_mode} mode"
+                )
         else:
             return
 
-        await self.coordinator.client.async_control(**payload)
+        problems = self._check_limits(payload)
+        if problems:
+            raise HomeAssistantError("; ".join(problems))
+
+        try:
+            await self.coordinator.client.async_control(**payload)
+        except DaikinError as err:
+            raise HomeAssistantError(f"Could not set temperature: {err}") from err
         await self.coordinator.async_request_refresh()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         daikin_fan = FAN_MODES_INV.get(fan_mode)
         if daikin_fan is None:
-            raise ValueError(f"unknown fan mode {fan_mode}")
-        await self.coordinator.client.async_control(fan=daikin_fan)
+            raise HomeAssistantError(f"Unknown fan mode {fan_mode}")
+        try:
+            await self.coordinator.client.async_control(fan=daikin_fan)
+        except DaikinError as err:
+            raise HomeAssistantError(f"Could not set fan mode: {err}") from err
         await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self) -> None:
-        # Resume whatever mode makes sense for the current setpoints.
-        await self.async_set_hvac_mode(
-            HVACMode.HEAT_COOL
+        target = (
+            self._last_active_mode
+            if self._last_active_mode in self._data.available_modes
+            else MODE_AUTO
             if MODE_AUTO in self._data.available_modes
-            else HVACMode.HEAT
+            else MODE_HEAT
         )
+        await self.async_set_hvac_mode(DAIKIN_TO_HA[target])
 
     async def async_turn_off(self) -> None:
         await self.async_set_hvac_mode(HVACMode.OFF)
 
+    def _check_limits(self, payload: dict[str, float]) -> list[str]:
+        """Client-side pre-check against the limits from /query/info."""
+        problems: list[str] = []
+        heat = payload.get("heatSetpoint")
+        cool = payload.get("coolSetpoint")
+
+        if heat is not None and self._data.heat_min is not None:
+            if not (self._data.heat_min <= heat <= self._data.heat_max):
+                problems.append(
+                    f"heat {heat:g} C outside "
+                    f"{self._data.heat_min:g}-{self._data.heat_max:g} C"
+                )
+        if cool is not None and self._data.cool_min is not None:
+            if not (self._data.cool_min <= cool <= self._data.cool_max):
+                problems.append(
+                    f"cool {cool:g} C outside "
+                    f"{self._data.cool_min:g}-{self._data.cool_max:g} C"
+                )
+        return problems
+
     @callback
     def _handle_coordinator_update(self) -> None:
+        if self._data.mode != MODE_OFF:
+            self._last_active_mode = self._data.mode
         self.async_write_ha_state()
