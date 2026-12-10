@@ -11,7 +11,7 @@ CONF_SCAN_INTERVAL = "scan_interval"
 
 DEFAULT_PORT = 8081
 FALLBACK_PORTS = (8081, 80)
-DEFAULT_SCAN_INTERVAL = 30
+DEFAULT_SCAN_INTERVAL = 5
 MIN_SCAN_INTERVAL = 1
 
 MODE_OFF = 0
@@ -31,14 +31,17 @@ FAN_MODES_INV = {v: k for k, v in FAN_MODES.items()}
 
 # /query/info equipment state
 EQUIPMENT_STATES = {
-    1: "cooling",
-    2: "overcool_dehumidifying",
-    3: "heating",
-    4: "fan",
-    5: "idle",
-    6: "waiting_to_cool",
-    7: "waiting_to_heat",
-    8: "auxiliary_heat",
+    1: "Cooling",
+    2: "Overcooling to dehumidify",
+    3: "Heating",
+    4: "Fan",
+    5: "Idle",
+    6: "Waiting to cool",
+    7: "Waiting to heat",
+    8: "Auxiliary heat",
 }
+
+FAN_CIRCULATE = {0: "Off", 1: "On", 2: "Scheduled"}
+FAN_CIRCULATE_INV: dict[str, int] = {v: k for k, v in FAN_CIRCULATE.items()}
 
 UPDATE_INTERVAL = timedelta(seconds=DEFAULT_SCAN_INTERVAL)
