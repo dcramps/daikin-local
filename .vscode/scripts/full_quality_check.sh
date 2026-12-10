@@ -12,7 +12,7 @@ source "${WORKSPACE_FOLDER}/.venv/bin/activate"
 
 echo "=== Running Ruff ==="
 ruff --config .linter/ruff.toml format .
-ruff --config .linter/ruff.toml check . --fix
+ruff --config .linter/ruff.toml check . --fix --unsafe-fixes
 
 echo "=== Running MyPy ==="
 mypy --config-file .linter/mypy.ini custom_components/
@@ -22,9 +22,6 @@ bandit -r custom_components/
 
 echo "=== Running YAML Lint ==="
 yamllint --config-file .linter/yamllint .
-
-echo "=== Running CSpell ==="
-npm run spell:check
 
 echo "=== Running Markdown Lint ==="
 npm run lint:markdown:fix

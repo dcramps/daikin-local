@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.climate import (
     ATTR_TARGET_TEMP_HIGH,
@@ -17,7 +17,6 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import DaikinError, ThermostatInfo
@@ -34,6 +33,9 @@ from .constants import (
     MODE_OFF,
 )
 from .coordinator import DaikinConfigEntry, DaikinCoordinator
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -193,13 +195,16 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         daikin_mode = HA_TO_DAIKIN.get(hvac_mode)
         if daikin_mode is None:
-            raise HomeAssistantError(f"Unsupported HVAC mode {hvac_mode}")
+            msg = f"Unsupported HVAC mode {hvac_mode}"
+            raise HomeAssistantError(msg)
         if daikin_mode not in self._data.available_modes:
-            raise HomeAssistantError(f"{hvac_mode} is not available on this thermostat")
+            msg = f"{hvac_mode} is not available on this thermostat"
+            raise HomeAssistantError(msg)
         try:
             await self.coordinator.client.async_control(mode=daikin_mode)
         except DaikinError as err:
-            raise HomeAssistantError(f"Could not set HVAC mode: {err}") from err
+            msg = f"Could not set HVAC mode: {err}"
+            raise HomeAssistantError(msg) from err
 
         if daikin_mode != MODE_OFF:
             self._last_active_mode = daikin_mode
@@ -216,26 +221,25 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
             heat = _to_api_celsius(low, units)
             cool = _to_api_celsius(high, units)
             if cool - heat < self._data.setpoint_delta:
-                raise HomeAssistantError(
+                msg = (
                     "Cool setpoint must be at least "
                     f"{self._data.setpoint_delta:g} C above the heat setpoint"
                 )
+                raise HomeAssistantError(msg)
             payload = {"heatSetpoint": heat, "coolSetpoint": cool}
 
         elif single is not None:
             value = _to_api_celsius(single, units)
             if self._data.mode == MODE_AUTO:
-                raise HomeAssistantError(
-                    "Auto mode needs both a high and a low target temperature"
-                )
+                msg = "Auto mode needs both a high and a low target temperature"
+                raise HomeAssistantError(msg)
             if self._data.mode == MODE_HEAT:
                 payload = {"heatSetpoint": value}
             elif self._data.mode == MODE_COOL:
                 payload = {"coolSetpoint": value}
             else:
-                raise HomeAssistantError(
-                    f"Cannot set a target temperature in {self.hvac_mode} mode"
-                )
+                msg = f"Cannot set a target temperature in {self.hvac_mode} mode"
+                raise HomeAssistantError(msg)
         else:
             return
 
@@ -246,17 +250,20 @@ class DaikinClimate(CoordinatorEntity[DaikinCoordinator], ClimateEntity):
         try:
             await self.coordinator.client.async_control(**payload)
         except DaikinError as err:
-            raise HomeAssistantError(f"Could not set temperature: {err}") from err
+            msg = f"Could not set temperature: {err}"
+            raise HomeAssistantError(msg) from err
         await self.coordinator.async_request_refresh()
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         daikin_fan = FAN_MODES_INV.get(fan_mode)
         if daikin_fan is None:
-            raise HomeAssistantError(f"Unknown fan mode {fan_mode}")
+            msg = f"Unknown fan mode {fan_mode}"
+            raise HomeAssistantError(msg)
         try:
             await self.coordinator.client.async_control(fan=daikin_fan)
         except DaikinError as err:
-            raise HomeAssistantError(f"Could not set fan mode: {err}") from err
+            msg = f"Could not set fan mode: {err}"
+            raise HomeAssistantError(msg) from err
         await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self) -> None:

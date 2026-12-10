@@ -112,24 +112,26 @@ class DaikinClient:
                 status = resp.status
                 raw = await resp.read()
         except (TimeoutError, aiohttp.ClientError) as err:
-            raise DaikinConnectionError(f"{method} {path}: {err}") from err
+            msg = f"{method} {path}: {err}"
+            raise DaikinConnectionError(msg) from err
 
         if raw.strip():
             try:
                 payload = json.loads(raw)
             except ValueError as err:
-                raise DaikinConnectionError(
-                    f"{method} {path} returned non-JSON: {raw[:200]!r}"
-                ) from err
+                msg = f"{method} {path} returned non-JSON: {raw[:200]!r}"
+                raise DaikinConnectionError(msg) from err
         else:
             payload = None
 
         if isinstance(payload, dict) and payload.get("error"):
             raise DaikinAPIError(payload.get("reason", "unknown error"))
         if status >= 400:
-            raise DaikinAPIError(f"HTTP {status}")
+            msg = f"HTTP {status}"
+            raise DaikinAPIError(msg)
         if method == "GET" and not isinstance(payload, dict):
-            raise DaikinConnectionError(f"{method} {path} returned no JSON object")
+            msg = f"{method} {path} returned no JSON object"
+            raise DaikinConnectionError(msg)
 
         return payload
 
