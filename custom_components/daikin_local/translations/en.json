@@ -20,54 +20,45 @@
                     "host": "Host",
                     "port": "Port (optional, auto-detected)"
                 }
-            },
-            "reconfigure": {
-                "title": "Reconfigure Daikin thermostat",
-                "description": "Enter the thermostat's new IP address.",
+            }
+        },
+        "error": {
+            "cannot_connect": "Could not connect to thermostat"
+        },
+        "abort": {
+            "already_configured": "Thermostat is already configured",
+            "not_daikin": "Not a Daikin thermostat",
+            "wrong_device": "That address belongs to a different thermostat"
+        }
+    },
+    "options": {
+        "step": {
+            "init": {
                 "data": {
-                    "host": "Host",
-                    "port": "Port (optional, auto-detected)""not_daikin": "Not a Daikin thermostat",
-                    "wrong_device": "That address belongs to a different thermostat"
-                }
-            },
-            "error": {
-                "cannot_connect": "Could not connect to thermostat"
-            },
-            "abort": {
-                "already_configured": "Thermostat is already configured",
-                "not_daikin": "Not a Daikin thermostat",
-                "wrong_device": "That address belongs to a different thermostat"
-            }
-        },
-        "options": {
-            "step": {
-                "init": {
-                    "data": {
-                        "scan_interval": "Poll interval (seconds)"
-                    }
+                    "scan_interval": "Poll interval (seconds)"
                 }
             }
-        },
-        "entity": {
-            "sensor": {
-                "space_temp": {
-                    "name": "Indoor temperature"
-                },
-                "humidity": {
-                    "name": "Indoor humidity"
-                },
-                "equipment_state": {
-                    "name": "State",
-                    "state": {
-                        "cooling": "Cooling",
-                        "overcool_dehumidifying": "Overcooling to dehumidify",
-                        "heating": "Heating",
-                        "fan": "Fan",
-                        "idle": "Idle",
-                        "waiting_to_cool": "Waiting to cool",
-                        "waiting_to_heat": "Waiting to heat",
-                        "auxiliary_heat": "Auxiliary heat"
-                    }
+        }
+    },
+    "entity": {
+        "sensor": {
+            "space_temp": {
+                "name": "Indoor temperature"
+            },
+            "humidity": {
+                "name": "Indoor humidity"
+            },
+            "equipment_state": {
+                "name": "State",
+                "state": {
+                    "cooling": "Cooling",
+                    "overcool_dehumidifying": "Overcooling to dehumidify",
+                    "heating": "Heating",
+                    "fan": "Fan",
+                    "idle": "Idle",
+                    "waiting_to_cool": "Waiting to cool",
+                    "waiting_to_heat": "Waiting to heat",
+                    "auxiliary_heat": "Auxiliary heat"
                 }
             }
         }
