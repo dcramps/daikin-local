@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+CONF_BRAND = "brand"
+CONF_MODEL = "model"
+
 STEP_USER = vol.Schema(
     {
         vol.Required(CONF_HOST): str,
@@ -78,11 +81,21 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
                     f"{device.model}_{host}", raise_on_progress=False
                 )
                 self._abort_if_unique_id_configured(
-                    updates={CONF_HOST: host, CONF_PORT: port}
+                    updates={
+                        CONF_HOST: host,
+                        CONF_PORT: port,
+                        CONF_MODEL: device.model,
+                        CONF_BRAND: device.brand,
+                    }
                 )
                 return self.async_create_entry(
                     title=f"{device.brand.title()} {device.model}",
-                    data={CONF_HOST: host, CONF_PORT: port},
+                    data={
+                        CONF_HOST: host,
+                        CONF_PORT: port,
+                        CONF_MODEL: device.model,
+                        CONF_BRAND: device.brand,
+                    },
                 )
 
         return self.async_show_form(
@@ -94,18 +107,34 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """MDNS for Daikin."""
         props = discovery_info.properties
+        _LOGGER.debug(
+            "Zeroconf: host=%s hostname=%s port=%s name=%s props=%s",
+            discovery_info.host,
+            discovery_info.hostname,
+            discovery_info.port,
+            discovery_info.name,
+            props,
+        )
         if "api_ver" not in props or "model" not in props:
             return self.async_abort(reason="not_daikin")
 
         mac = props.get("mac")
-        unique = format_mac(mac) if mac else discovery_info.hostname
-        await self.async_set_unique_id(unique)
+        unique = format_mac(str(mac)) if mac else discovery_info.hostname
+        await self.async_set_unique_id(unique, raise_on_progress=False)
+
         self._abort_if_unique_id_configured(
             updates={
                 CONF_HOST: discovery_info.host,
                 CONF_PORT: discovery_info.port or DEFAULT_PORT,
             }
         )
+
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.data.get(CONF_HOST) == discovery_info.host:
+                _LOGGER.debug(
+                    "Zeroconf: host %s already configured", discovery_info.host
+                )
+                return self.async_abort(reason="already_configured")
 
         self._discovered = discovery_info
         self.context["title_placeholders"] = {"name": discovery_info.name.split(".")[0]}
@@ -115,16 +144,55 @@ class DaikinConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Confirm action."""
+        name = self.context["title_placeholders"]["name"]
         if user_input is not None:
             return self.async_create_entry(
-                title=self.context["title_placeholders"]["name"],
+                title=name,
                 data={
                     CONF_HOST: self._discovered.host,
                     CONF_PORT: self._discovered.port or DEFAULT_PORT,
+                    CONF_MODEL: str(self._discovered.properties.get("model", "")),
+                    CONF_BRAND: str(self._discovered.properties.get("brand", "")),
                 },
             )
         self._set_confirm_only()
-        return self.async_show_form(step_id="zeroconf_confirm")
+        return self.async_show_form(
+            step_id="zeroconf_confirm",
+            description_placeholders={"name": name},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Point the entry at a new address."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            host = user_input[CONF_HOST].strip()
+            result = await _probe(self.hass, host, user_input.get(CONF_PORT))
+            if result is None:
+                errors["base"] = "cannot_connect"
+            else:
+                port, device = result
+                expected = entry.data.get(CONF_MODEL)
+                if expected and device.model != expected:
+                    return self.async_abort(reason="wrong_device")
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        CONF_HOST: host,
+                        CONF_PORT: port,
+                        CONF_MODEL: device.model,
+                        CONF_BRAND: device.brand,
+                    },
+                )
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(STEP_USER, entry.data),
+            errors=errors,
+        )
 
     @staticmethod
     @callback
