@@ -42,6 +42,7 @@
         "libturbojpeg",
         "licence",
         "linters",
+        "loggable",
         "ludeeus",
         "markdownlint",
         "mccabe",

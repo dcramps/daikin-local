@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import time
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Any
@@ -12,7 +14,23 @@ import aiohttp
 
 from .constants import DEFAULT_PORT
 
+_LOGGER = logging.getLogger(__name__)
+
 TIMEOUT = aiohttp.ClientTimeout(total=10, connect=5)
+
+# Bytes of a bad response body to include in the log.
+PREVIEW_CHARS = 512
+
+# Log a line when a request takes longer than this, as an early flakiness signal.
+SLOW_REQUEST_SECONDS = 2.0
+
+
+def _preview(raw: bytes) -> str:
+    """Return a loggable excerpt of a response body."""
+    text = raw[:PREVIEW_CHARS].decode("utf-8", "replace").strip()
+    if len(raw) > PREVIEW_CHARS:
+        return f"{text}... ({len(raw)} bytes)"
+    return text
 
 
 class DaikinError(Exception):
@@ -117,35 +135,125 @@ class DaikinClient:
         """Base URL (IP:port)."""
         return f"http://{self.host}:{self.port}"
 
+    def _log_failure(
+        self, method: str, url: str, started: float, err: Exception
+    ) -> None:
+        """Log a transport failure with its class name and traceback."""
+        _LOGGER.debug(
+            "%s %s failed after %.3fs: %s",
+            method,
+            url,
+            time.monotonic() - started,
+            type(err).__name__,
+            exc_info=err,
+        )
+
+    def _decode(
+        self,
+        method: str,
+        path: str,
+        status: int,
+        raw: bytes,
+    ) -> dict[str, Any] | None:
+        """Turn a response body into a payload dict, logging what arrived."""
+        if not raw.strip():
+            _LOGGER.debug("%s %s -> HTTP %s, empty body", method, path, status)
+            return None
+
+        try:
+            decoded: Any = json.loads(raw)
+        except ValueError as err:
+            _LOGGER.exception(
+                "%s %s -> HTTP %s, non-JSON body: %s",
+                method,
+                path,
+                status,
+                _preview(raw),
+            )
+            # A 4xx with an HTML or plain-text body is a rejection by the
+            # device, not a transport failure: do not report it as unreachable.
+            if status >= HTTPStatus.BAD_REQUEST:
+                msg = f"HTTP {status}: {_preview(raw)}"
+                raise DaikinAPIError(msg) from err
+            msg = f"{method} {path} returned non-JSON: {raw[:PREVIEW_CHARS]!r}"
+            raise DaikinConnectionError(msg) from err
+
+        if not isinstance(decoded, dict):
+            _LOGGER.error(
+                "%s %s -> HTTP %s, expected an object, got %s: %s",
+                method,
+                path,
+                status,
+                type(decoded).__name__,
+                _preview(raw),
+            )
+            return None
+
+        payload: dict[str, Any] = decoded
+
+        # Failures are reported in the body and may carry any HTTP status,
+        # including 200 OK.
+        if payload.get("error"):
+            reason = str(payload.get("reason") or "no reason given")
+            _LOGGER.error(
+                "%s %s -> HTTP %s, API error: %s | body=%s",
+                method,
+                path,
+                status,
+                reason,
+                _preview(raw),
+            )
+            raise DaikinAPIError(reason)
+
+        if status >= HTTPStatus.BAD_REQUEST:
+            _LOGGER.error("%s %s -> HTTP %s: %s", method, path, status, _preview(raw))
+            msg = f"HTTP {status}"
+            raise DaikinAPIError(msg)
+
+        _LOGGER.debug("%s %s -> HTTP %s, body=%s", method, path, status, _preview(raw))
+        return payload
+
     async def _request(
         self, method: str, path: str, data: dict[str, Any] | None = None
     ) -> dict[str, Any] | None:
+        """Perform one request and decode its body."""
         url = f"{self.base_url}{path}"
+        if data is None:
+            _LOGGER.debug("%s %s", method, url)
+        else:
+            _LOGGER.debug("%s %s body=%s", method, url, data)
+
+        started = time.monotonic()
         try:
             async with self._session.request(
                 method, url, data=data, timeout=TIMEOUT
             ) as resp:
                 status = resp.status
                 raw = await resp.read()
-        except (TimeoutError, aiohttp.ClientError) as err:
-            msg = f"{method} {path}: {err}"
+        except TimeoutError as err:
+            self._log_failure(method, url, started, err)
+            elapsed = time.monotonic() - started
+            msg = f"{method} {path}: timed out after {elapsed:.1f}s"
+            raise DaikinConnectionError(msg) from err
+        except aiohttp.ClientError as err:
+            self._log_failure(method, url, started, err)
+            msg = f"{method} {path}: {type(err).__name__}: {err}"
             raise DaikinConnectionError(msg) from err
 
-        payload: dict[str, Any] | None = None
-        if raw.strip():
-            try:
-                decoded: Any = json.loads(raw)
-            except ValueError as err:
-                msg = f"{method} {path} returned non-JSON: {raw[:200]!r}"
-                raise DaikinConnectionError(msg) from err
-            if isinstance(decoded, dict):
-                payload = decoded
+        elapsed = time.monotonic() - started
+        _LOGGER.debug(
+            "%s %s -> HTTP %s, %d bytes in %.3fs",
+            method,
+            url,
+            status,
+            len(raw),
+            elapsed,
+        )
+        if elapsed > SLOW_REQUEST_SECONDS:
+            _LOGGER.debug("%s %s was slow (%.1fs)", method, url, elapsed)
 
-        if payload is not None and payload.get("error"):
-            raise DaikinAPIError(payload.get("reason", "unknown error"))
-        if status >= HTTPStatus.BAD_REQUEST:
-            msg = f"HTTP {status}"
-            raise DaikinAPIError(msg)
+        payload = self._decode(method, path, status, raw)
+
         if method == "GET" and payload is None:
             msg = f"{method} {path} returned no JSON object"
             raise DaikinConnectionError(msg)
@@ -172,6 +280,7 @@ class DaikinClient:
         """Update /control."""
         body: dict[str, Any] = {k: v for k, v in fields.items() if v is not None}
         if not body:
+            _LOGGER.debug("async_control called with no fields, skipping")
             return
         async with self._write_lock:
             await self._request("POST", "/control", body)
@@ -180,6 +289,7 @@ class DaikinClient:
         """Update /settings."""
         body: dict[str, Any] = {k: v for k, v in fields.items() if v is not None}
         if not body:
+            _LOGGER.debug("async_settings called with no fields, skipping")
             return
         async with self._write_lock:
             await self._request("POST", "/settings", body)
