@@ -5,7 +5,7 @@ debugpy==1.8.22
 pytest==9.2.0
 pytest-cov==6.2.1
 homeassistant==2026.12.1
-mypy==2.4.1
+mypy==2.5.0
 bandit[toml]==1.9.4
 yamllint==1.38.0
 pre-commit==4.3.0
