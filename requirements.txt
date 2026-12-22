@@ -15,4 +15,4 @@ vulture==2.16
 pydocstyle==6.3.0
 commitizen==3.29.1
 
-pytest-homeassistant==2026.12.1
+pytest-homeassistant==2026.12.3
