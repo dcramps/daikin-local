@@ -62,5 +62,13 @@
                 }
             }
         }
+    },
+    "exceptions": {
+        "unreachable": {
+            "message": "Could not reach the thermostat: {error}"
+        },
+        "update_error": {
+            "message": "Error updating from the thermostat: {error}"
+        }
     }
 }
